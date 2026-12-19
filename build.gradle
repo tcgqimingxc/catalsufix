@@ -1,0 +1,117 @@
+buildscript {
+    repositories {
+        maven {
+            name = 'NeoForged'
+            url = 'https://maven.neoforged.net/releases'
+        }
+        mavenLocal()
+    }
+    dependencies {
+        classpath 'net.neoforged:moddev-gradle:2.0.141'
+    }
+}
+
+plugins {
+    id 'java-library'
+    id 'idea'
+}
+
+apply plugin: 'net.neoforged.moddev'
+
+version = mod_version
+group = mod_group_id
+
+base {
+    archivesName = mod_id
+}
+
+// Minecraft 1.21.1 ships Java 21.
+java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+
+repositories {
+    maven {
+        name = 'Modrinth'
+        url = 'https://api.modrinth.com/maven'
+        content {
+            includeGroup 'maven.modrinth'
+        }
+    }
+}
+
+neoForge {
+    version = project.neo_version
+
+    mods {
+        "${mod_id}" {
+            sourceSet(sourceSets.main)
+        }
+    }
+}
+
+dependencies {
+    // The original mod is only a compile-time dependency and is not redistributed by this project.
+    // A locally supplied official 0.2.9 jar (for offline builds) takes precedence over Modrinth Maven.
+    def localOriginalMod = fileTree(dir: 'libs', include: [
+            'aeronautics_utility_objects-*.jar',
+            'create_aeronautics_transmission_linkage-*.jar'
+    ])
+    if (!localOriginalMod.isEmpty()) {
+        compileOnly localOriginalMod
+    } else {
+        compileOnly 'maven.modrinth:create-aeronautics-transmission-linkage:0.2.9'
+    }
+}
+
+// Expands the mod metadata template.
+var generateModMetadata = tasks.register('generateModMetadata', ProcessResources) {
+    var replaceProperties = [
+            minecraft_version      : minecraft_version,
+            minecraft_version_range: minecraft_version_range,
+            neo_version_range      : neo_version_range,
+            loader_version_range   : loader_version_range,
+            mod_id                 : mod_id,
+            mod_name               : mod_name,
+            mod_license            : mod_license,
+            mod_version            : mod_version,
+            mod_authors            : mod_authors,
+            mod_description        : mod_description,
+    ]
+    inputs.properties replaceProperties
+    expand replaceProperties
+    from 'src/main/templates'
+    into 'build/generated/sources/modMetadata'
+}
+
+sourceSets.main.resources.srcDir generateModMetadata
+neoForge.ideSyncTask generateModMetadata
+
+// A small standalone check for the pure stress formula used by the Mixin overwrite.
+sourceSets {
+    verification {
+        compileClasspath += sourceSets.main.output
+        runtimeClasspath += sourceSets.main.output
+    }
+}
+
+tasks.register('verifyUncappedStress', JavaExec) {
+    group = 'verification'
+    description = 'Checks that bearing stress output grows past the former 200,000 SU cap.'
+    dependsOn tasks.named('verificationClasses')
+    classpath = sourceSets.verification.runtimeClasspath
+    mainClass = 'com.catal.aeronautics.sufix.verification.UncappedStressVerification'
+}
+
+tasks.named('check').configure {
+    dependsOn tasks.named('verifyUncappedStress')
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.release = 21
+}
+
+tasks.named('jar', Jar).configure {
+    from('LICENSE') {
+        into ''
+    }
+}

@@ -1,0 +1,3 @@
+{
+  "tooltip.aeronautics_utility_sufix.damping_bearing_stress": "高速时阻力会迅速变大；应力输出不再封顶，超过额定转速后仍随输入转速和阻力增长。"
+}
